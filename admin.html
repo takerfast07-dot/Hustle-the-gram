@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>HustleGram — Admin Panel (Supabase Wired)</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--bg:#090d16;--panel:#111726;--panel-2:#171f33;--panel-3:#1f2942;--indigo:#5c66f0;--line:rgba(148,163,184,.16);--fg:#f1f5f9;--muted:#94a3b8;--ok:#10b981;--err:#ef4444;--amber:#f59e0b}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100dvh;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .shell{max-width:560px;margin:0 auto;padding:12px 12px 32px;display:flex;flex-direction:column;gap:14px}
+  .auth-card{max-width:410px;margin:54px auto;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:12px}
+  .head-card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:12px}
+  .head-top{display:flex;align-items:center;gap:10px}
+  .hg-box{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,#4f46e5,#2563eb);display:grid;place-items:center;font-weight:900;color:#fff}
+  .controls-hero{margin-left:auto;background:var(--indigo);color:#fff;border:0;border-radius:14px;padding:12px 16px;font-weight:800;cursor:pointer}
+  .nav-pills{display:flex;flex-wrap:wrap;gap:8px}
+  .nav-pill{background:var(--panel-2);border:1px solid var(--line);color:var(--fg);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer}
+  .nav-pill.active{background:var(--indigo);border-color:transparent;color:#fff}
+  .action-bar{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{background:var(--panel-2);border:1px solid var(--line);color:var(--fg);border-radius:12px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+  .btn.primary{background:var(--indigo);border-color:transparent;color:#fff}
+  .btn.lock{border-color:rgba(245,158,11,.65);color:#fbbf24;background:rgba(245,158,11,.12)}
+  .btn.ok{background:var(--ok);border-color:transparent;color:#052e16}
+  .btn.danger{border-color:rgba(239,68,68,.55);color:#fca5a5;background:rgba(239,68,68,.14)}
+  .btn.sm{padding:6px 10px;font-size:11.5px;border-radius:9px}
+  .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .stat-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;cursor:pointer}
+  .stat-cap{font-size:11.5px;font-weight:800;color:var(--muted);text-transform:uppercase}
+  .stat-num{font-size:28px;font-weight:900}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.1)}
+  .row:last-child{border-bottom:0}
+  input{width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--fg);border-radius:12px;padding:10px 12px;outline:none}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel-3);border:1px solid var(--indigo);color:#fff;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:200}
+  .toast.show{display:block}
+</style>
+</head>
+<body>
+  <div class="auth-card" id="adminAuthCard">
+    <div class="head-top"><div class="hg-box">HG</div><div><strong>HustleGram</strong><div style="font-size:12px;color:var(--muted)">Admin Panel · Supabase</div></div></div>
+    <input id="adminPassInput" type="password" placeholder="Passcode (Emma@123)" onkeydown="if(event.key==='Enter')unlockAdmin()" />
+    <button class="btn primary" onclick="unlockAdmin()">Unlock Controls</button>
+    <div id="adminAuthMsg" style="color:#fca5a5;font-size:12.5px"></div>
+  </div>
+
+  <div class="shell" id="adminShell" style="display:none">
+    <header class="head-card">
+      <div class="head-top">
+        <div class="hg-box">HG</div>
+        <div><strong>HustleGram</strong><div id="sbStatus" style="font-size:12px;color:#6ee7b7">Supabase Synced</div></div>
+        <button class="controls-hero" onclick="setSec('controls')">⚙ Controls</button>
+      </div>
+      <div class="nav-pills" id="navPills">
+        <button class="nav-pill active" data-s="controls">👥 Users</button>
+        <button class="nav-pill" data-s="chat">💬 Chat</button>
+        <button class="nav-pill" data-s="dms">✉️ DMs</button>
+        <button class="nav-pill" data-s="channels">📡 Channels</button>
+        <button class="nav-pill" data-s="statuses">🟢 Status</button>
+      </div>
+    </header>
+
+    <div class="action-bar">
+      <button class="btn" onclick="refreshAll()">↻ Refresh</button>
+      <button class="btn primary" id="btnSiteState" onclick="toggleSiteLock()">🔓 Open Site</button>
+      <button class="btn lock" id="btnChatLock" onclick="toggleChatLock()">🔒 Lock Chat</button>
+      <a class="btn" href="index_wired.html">↗ Index App</a>
+      <button class="btn danger" onclick="lockAdmin()">⏏</button>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-card" onclick="setSec('controls')"><div class="stat-cap">Members</div><div class="stat-num" id="stUsers">0</div></div>
+      <div class="stat-card" onclick="setSec('chat')"><div class="stat-cap">Chat Msgs</div><div class="stat-num" id="stChat">0</div></div>
+      <div class="stat-card" onclick="setSec('channels')"><div class="stat-cap">Channels</div><div class="stat-num" id="stChs">0</div></div>
+      <div class="stat-card" onclick="setSec('statuses')"><div class="stat-cap">Statuses</div><div class="stat-num" id="stStats">0</div></div>
+    </div>
+
+    <section class="card" id="sec-controls">
+      <div style="display:flex;gap:8px"><input id="pinInput" placeholder="Pinned notice..." /><button class="btn primary sm" onclick="savePin()">📌 Save</button></div>
+      <div id="usersList"></div>
+    </section>
+    <section class="card" id="sec-chat" style="display:none"><div id="chatList"></div></section>
+    <section class="card" id="sec-dms" style="display:none"><div id="dmList"></div></section>
+    <section class="card" id="sec-channels" style="display:none"><div id="chList"></div><div id="dropList"></div></section>
+    <section class="card" id="sec-statuses" style="display:none"><div id="stList"></div></section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+<script>
+  const HG_SB_URL = "https://ifvctospqpqkykgebfca.supabase.co";
+  const HG_SB_KEY = "Sb_publishable_NCQ2_qCG298XNb3SYYWACQ_hjkKvby0";
+  const sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(HG_SB_URL, HG_SB_KEY) : null;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),1800); }
+
+  let D = { controls:{site_locked:false,chat_locked:false,pin_notice:''}, profiles:[], chat:[], dms:[], channels:[], drops:[], statuses:[] };
+
+  function unlockAdmin(){
+    if (($('adminPassInput').value||'').trim() !== 'Emma@123') { $('adminAuthMsg').textContent='Invalid passcode'; return; }
+    sessionStorage.setItem('hg_admin_ok','1');
+    $('adminAuthCard').style.display='none'; $('adminShell').style.display='flex';
+    refreshAll();
+  }
+  function lockAdmin(){ sessionStorage.removeItem('hg_admin_ok'); $('adminShell').style.display='none'; $('adminAuthCard').style.display='flex'; }
+
+  function setSec(s){
+    document.querySelectorAll('#navPills .nav-pill').forEach(b=>b.classList.toggle('active',b.dataset.s===s));
+    ['controls','chat','dms','channels','statuses'].forEach(k=>$('sec-'+k).style.display=(k===s)?'block':'none');
+  }
+  $('navPills').addEventListener('click', e=> { const b=e.target.closest('.nav-pill'); if(b) setSec(b.dataset.s); });
+
+  async function refreshAll(){
+    if(!sb) return;
+    const [sc,pr,chm,dmt,chs,drp,st] = await Promise.all([
+      sb.from('site_controls').select('*').eq('id','global').maybeSingle(),
+      sb.from('profiles').select('*').order('created_at',{ascending:true}),
+      sb.from('chat_messages').select('*').order('created_at',{ascending:false}).limit(100),
+      sb.from('dm_threads').select('*').order('updated_at',{ascending:false}).limit(50),
+      sb.from('channels').select('*').order('created_at',{ascending:false}),
+      sb.from('channel_drops').select('*').order('created_at',{ascending:false}).limit(100),
+      sb.from('statuses').select('*').order('created_at',{ascending:false}).limit(100)
+    ]);
+    $('sbStatus').textContent = (sc.error||pr.error) ? 'Check Supabase Key/RLS' : 'Supabase Synced';
+    if(sc.data) D.controls=sc.data;
+    if(pr.data) D.profiles=pr.data;
+    if(chm.data) D.chat=chm.data;
+    if(dmt.data) D.dms=dmt.data;
+    if(chs.data) D.channels=chs.data;
+    if(drp.data) D.drops=drp.data;
+    if(st.data) D.statuses=st.data;
+    render();
+  }
+
+  function render(){
+    $('stUsers').textContent=D.profiles.length;
+    $('stChat').textContent=D.chat.length;
+    $('stChs').textContent=D.channels.length;
+    $('stStats').textContent=D.statuses.length;
+    $('pinInput').value=D.controls.pin_notice||'';
+    $('btnSiteState').textContent=D.controls.site_locked?'🔒 Site Locked':'🔓 Open Site';
+    $('btnChatLock').textContent=D.controls.chat_locked?'🔓 Unlock Chat':'🔒 Lock Chat';
+
+    $('usersList').innerHTML = D.profiles.map(p=>`<div class="row"><div><strong>${esc(p.name)}</strong> <span style="color:var(--muted)">${esc(p.handle)}</span></div><div style="display:flex;gap:5px"><button class="btn lock sm" onclick="toggleProf('${p.id}','is_muted',${!p.is_muted})">${p.is_muted?'🔊':'🔇'}</button><button class="btn danger sm" onclick="toggleProf('${p.id}','is_banned',${!p.is_banned})">${p.is_banned?'Unban':'🚫'}</button>${p.handle!=='@admin'?`<button class="btn danger sm" onclick="delRow('profiles','${p.id}')">🗑</button>`:''}</div></div>`).join('');
+    $('chatList').innerHTML = D.chat.map(m=>`<div class="row"><div><strong>${esc(m.author_handle)}</strong>: ${esc(m.body||'')}</div><button class="btn danger sm" onclick="delRow('chat_messages','${m.id}')">🗑</button></div>`).join('');
+    $('dmList').innerHTML = D.dms.map(t=>`<div class="row"><div>${esc((t.participants||[]).join(' ↔ '))}</div><button class="btn danger sm" onclick="delRow('dm_threads','${t.id}')">🗑</button></div>`).join('');
+    $('chList').innerHTML = D.channels.map(c=>`<div class="row"><div><strong>${esc(c.name)}</strong> @${esc(c.handle)}</div><div style="display:flex;gap:5px"><button class="btn lock sm" onclick="toggleCh('${c.id}','is_muted',${!c.is_muted})">${c.is_muted?'🔊':'🔇'}</button><button class="btn danger sm" onclick="toggleCh('${c.id}','is_banned',${!c.is_banned})">${c.is_banned?'Unban':'🚫'}</button><button class="btn danger sm" onclick="delRow('channels','${c.id}')">🗑</button></div></div>`).join('');
+    $('dropList').innerHTML = D.drops.map(d=>`<div class="row"><div>${esc(d.banner)}: ${esc(d.body||'')}</div><button class="btn danger sm" onclick="delRow('channel_drops','${d.id}')">🗑</button></div>`).join('');
+    $('stList').innerHTML = D.statuses.map(s=>`<div class="row"><div><strong>${esc(s.author_handle)}</strong>: ${esc(s.caption||'')}</div><button class="btn danger sm" onclick="delRow('statuses','${s.id}')">🗑</button></div>`).join('');
+  }
+
+  async function toggleSiteLock(){ await sb.from('site_controls').upsert({id:'global',site_locked:!D.controls.site_locked,updated_at:new Date().toISOString()}); toast('Site lock updated'); refreshAll(); }
+  async function toggleChatLock(){ await sb.from('site_controls').upsert({id:'global',chat_locked:!D.controls.chat_locked,updated_at:new Date().toISOString()}); toast('Chat lock updated'); refreshAll(); }
+  async function savePin(){ await sb.from('site_controls').upsert({id:'global',pin_notice:$('pinInput').value,updated_at:new Date().toISOString()}); toast('Pinned notice saved'); refreshAll(); }
+  async function toggleProf(id,col,val){ await sb.from('profiles').update({[col]:val}).eq('id',id); toast('Updated'); refreshAll(); }
+  async function toggleCh(id,col,val){ await sb.from('channels').update({[col]:val}).eq('id',id); toast('Channel updated'); refreshAll(); }
+  async function delRow(tbl,id){ await sb.from(tbl).delete().eq('id',id); toast('Deleted'); refreshAll(); }
+
+  if(sb){
+    sb.channel('hg-admin-wired').on('postgres_changes',{event:'*',schema:'public'},refreshAll).subscribe();
+  }
+  if(sessionStorage.getItem('hg_admin_ok')==='1'){ $('adminAuthCard').style.display='none'; $('adminShell').style.display='flex'; refreshAll(); }
+</script>
+</body>
+</html>

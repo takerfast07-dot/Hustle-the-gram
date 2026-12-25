@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>HustleGram v9 — Connected</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--bg:#090d16;--panel:#111726;--panel-2:#171f33;--indigo:#5c66f0;--line:rgba(148,163,184,.16);--fg:#f1f5f9;--muted:#94a3b8;--ok:#10b981;--err:#ef4444;--amber:#f59e0b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:680px;margin:0 auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+  .pill{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+  .banner{background:rgba(92,102,240,.16);border:1px solid rgba(92,102,240,.45);border-radius:14px;padding:10px 14px;font-weight:700}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tabs button{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer}
+  .tabs button.active{background:var(--indigo);color:#fff;border-color:transparent}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.1)}
+  .row:last-child{border-bottom:0}
+  input{flex:1;background:var(--panel-2);border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:9px 12px;outline:none}
+  button.btn{background:var(--indigo);color:#fff;border:0;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer}
+  .lock-overlay{position:fixed;inset:0;background:rgba(9,13,22,.94);display:none;align-items:center;justify-content:center;padding:20px;z-index:99}
+  .lock-overlay.show{display:flex}
+</style>
+</head>
+<body>
+<div class="lock-overlay" id="lockOverlay">
+  <div class="card" style="max-width:380px;text-align:center">
+    <strong style="font-size:18px">Site Temporarily Locked</strong>
+    <div style="color:var(--muted)">Admins have paused user activity.</div>
+    <a href="admin_wired.html" style="color:#93c5fd">Open Admin Panel</a>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="bar">
+    <strong>HustleGram v9</strong>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="pill" id="connPill">Connecting...</span>
+      <input id="myHandle" value="@user1" style="width:120px;padding:5px 10px" onchange="refreshAll()" />
+      <a class="pill" href="admin_wired.html" style="text-decoration:none;color:var(--fg)">Admin Panel</a>
+    </div>
+  </div>
+  <div class="banner" id="pinBanner">Welcome to HustleGram!</div>
+
+  <div class="tabs" id="tabs">
+    <button class="active" data-t="chat">Group Chat</button>
+    <button data-t="channels">Channels</button>
+    <button data-t="statuses">Statuses</button>
+  </div>
+
+  <section class="card" id="p-chat">
+    <div id="chatMsgs"></div>
+    <div style="display:flex;gap:8px">
+      <input id="chatInput" placeholder="Message group chat..." onkeydown="if(event.key==='Enter')sendChat()" />
+      <button class="btn" id="chatSendBtn" onclick="sendChat()">Send</button>
+    </div>
+  </section>
+
+  <section class="card" id="p-channels" style="display:none">
+    <div style="display:flex;gap:8px">
+      <input id="chName" placeholder="Channel name" />
+      <input id="chHandle" placeholder="@handle" style="max-width:140px" />
+      <button class="btn" onclick="createCh()">Create</button>
+    </div>
+    <div id="chList"></div>
+  </section>
+
+  <section class="card" id="p-statuses" style="display:none">
+    <div style="display:flex;gap:8px">
+      <input id="stCaption" placeholder="Post a status update..." />
+      <button class="btn" onclick="postStatus()">Post</button>
+    </div>
+    <div id="stList"></div>
+  </section>
+</div>
+
+<script>
+  const HG_SB_URL = "https://ifvctospqpqkykgebfca.supabase.co";
+  const HG_SB_KEY = "Sb_publishable_NCQ2_qCG298XNb3SYYWACQ_hjkKvby0";
+  const sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(HG_SB_URL, HG_SB_KEY) : null;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const normH = h => { h=(h||'').trim().toLowerCase(); return !h?'@user1':(h.startsWith('@')?h:'@'+h); };
+
+  let state = { controls:{site_locked:false,chat_locked:false,pin_notice:'Welcome to HustleGram!'}, profiles:[], chat:[], channels:[], statuses:[] };
+
+  $('tabs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-t]'); if(!b) return;
+    document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x===b));
+    ['chat','channels','statuses'].forEach(k => $('p-'+k).style.display = (k===b.dataset.t)?'block':'none');
+  });
+
+  async function refreshAll(){
+    if (!sb) { $('connPill').textContent = 'Offline'; return; }
+    const [sc, pr, chm, chs, st] = await Promise.all([
+      sb.from('site_controls').select('*').eq('id','global').maybeSingle(),
+      sb.from('profiles').select('*'),
+      sb.from('chat_messages').select('*').order('created_at',{ascending:true}).limit(100),
+      sb.from('channels').select('*').eq('is_banned',false).order('created_at',{ascending:false}),
+      sb.from('statuses').select('*').order('created_at',{ascending:false}).limit(50)
+    ]);
+    $('connPill').textContent = (sc.error || chm.error) ? 'Check RLS/Key' : 'Supabase Live';
+    if (sc.data) state.controls = sc.data;
+    if (pr.data) state.profiles = pr.data;
+    if (chm.data) state.chat = chm.data;
+    if (chs.data) state.channels = chs.data;
+    if (st.data) state.statuses = st.data;
+    render();
+  }
+
+  function render(){
+    const me = normH($('myHandle').value);
+    const myProf = state.profiles.find(p => p.handle === me);
+    const isAdmin = myProf?.role === 'admin';
+    $('lockOverlay').classList.toggle('show', !!state.controls.site_locked && !isAdmin);
+    $('pinBanner').textContent = state.controls.pin_notice || 'Welcome to HustleGram!';
+
+    const mutedOrBanned = !!(myProf?.is_banned || myProf?.is_muted || (state.controls.chat_locked && !isAdmin));
+    $('chatInput').disabled = mutedOrBanned;
+    $('chatSendBtn').disabled = mutedOrBanned;
+    $('chatInput').placeholder = myProf?.is_banned ? 'Account banned' : (myProf?.is_muted ? 'You are muted' : (state.controls.chat_locked && !isAdmin ? 'Group chat locked' : 'Message group chat...'));
+
+    $('chatMsgs').innerHTML = state.chat.map(m => `<div class="row"><div><strong>${esc(m.author_name)}</strong> <span style="color:var(--muted)">${esc(m.author_handle)}</span><div>${esc(m.body||'')}</div></div></div>`).join('') || '<div style="color:var(--muted)">No messages yet.</div>';
+    $('chList').innerHTML = state.channels.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong> <span style="color:var(--muted)">@${esc(c.handle)}</span>${c.is_muted?' · Muted':''}</div></div>`).join('') || '<div style="color:var(--muted)">No channels.</div>';
+    $('stList').innerHTML = state.statuses.map(s => `<div class="row"><div><strong>${esc(s.author_name)}</strong> <span>${esc(s.caption||'')}</span></div></div>`).join('') || '<div style="color:var(--muted)">No statuses.</div>';
+  }
+
+  async function sendChat(){
+    const text = ($('chatInput').value||'').trim(); if(!text || !sb) return;
+    const me = normH($('myHandle').value);
+    await sb.from('chat_messages').insert({ author_handle: me, author_name: me.slice(1), body: text });
+    $('chatInput').value = '';
+    refreshAll();
+  }
+  async function createCh(){
+    const name = ($('chName').value||'').trim();
+    const handle = normH($('chHandle').value).replace(/^@/,'');
+    if(!name || !handle || !sb) return;
+    await sb.from('channels').insert({ name, handle, owner_handle: normH($('myHandle').value) });
+    $('chName').value=''; $('chHandle').value='';
+    refreshAll();
+  }
+  async function postStatus(){
+    const caption = ($('stCaption').value||'').trim(); if(!caption || !sb) return;
+    const me = normH($('myHandle').value);
+    await sb.from('statuses').insert({ author_handle: me, author_name: me.slice(1), type: 'text', caption });
+    $('stCaption').value='';
+    refreshAll();
+  }
+
+  if (sb) {
+    sb.channel('hg-index-live')
+      .on('postgres_changes', { event:'*', schema:'public', table:'site_controls' }, refreshAll)
+      .on('postgres_changes', { event:'*', schema:'public', table:'profiles' }, refreshAll)
+      .on('postgres_changes', { event:'*', schema:'public', table:'chat_messages' }, refreshAll)
+      .on('postgres_changes', { event:'*', schema:'public', table:'channels' }, refreshAll)
+      .on('postgres_changes', { event:'*', schema:'public', table:'statuses' }, refreshAll)
+      .subscribe();
+  }
+  refreshAll();
+</script>
+</body>
+</html>
